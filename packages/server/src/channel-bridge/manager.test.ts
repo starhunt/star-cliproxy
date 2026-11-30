@@ -27,9 +27,13 @@ describe('ChannelBridgeManager.resolveApiKey', () => {
 // start()가 실제로 띄운 프로세스의 환경을 확인한다 — resolveApiKey만 검증해서는
 // "키를 만들었지만 bridge에 넘기지 않는" 배선 누락을 잡지 못한다.
 describe('ChannelBridgeManager.start — 자식 프로세스 환경 배선', () => {
-  const PORT = 18970;
-  // 어떤 경로든 자기 환경 일부를 JSON으로 돌려주는 가짜 bridge (/health 200으로 ready 판정 통과)
-  const FAKE_BRIDGE = `"${process.execPath}" -e "require('http').createServer((q,s)=>s.end(JSON.stringify({key:process.env.BRIDGE_API_KEY||null,admin:process.env.ADMIN_TOKEN||null,proxy:process.env.PROXY_API_KEY||null}))).listen(+process.env.BRIDGE_PORT,'127.0.0.1')"`;
+  // 테스트마다 다른 포트를 쓴다 — 앞 테스트의 bridge가 완전히 내려가기 전에 같은 포트를 잡으면
+  // 새 bridge는 EADDRINUSE로 죽고 이전 bridge가 응답해 엉뚱한 키가 보인다.
+  let nextPort = 18970;
+  // 어떤 경로든 자기 환경 일부를 JSON으로 돌려주는 가짜 bridge (/health 200으로 ready 판정 통과).
+  // exec로 셸을 node로 교체한다 — 그러지 않으면 Linux에서 manager.stop()의 SIGTERM이 sh까지만 가고
+  // node(손자 프로세스)는 포트를 잡은 채 남는다.
+  const FAKE_BRIDGE = `exec "${process.execPath}" -e "require('http').createServer((q,s)=>s.end(JSON.stringify({key:process.env.BRIDGE_API_KEY||null,admin:process.env.ADMIN_TOKEN||null,proxy:process.env.PROXY_API_KEY||null}))).listen(+process.env.BRIDGE_PORT,'127.0.0.1')"`;
 
   let manager: ChannelBridgeManager | null = null;
   const savedAdmin = process.env.ADMIN_TOKEN;
@@ -46,10 +50,11 @@ describe('ChannelBridgeManager.start — 자식 프로세스 환경 배선', () 
     process.env.ADMIN_TOKEN = 'admin-secret-for-test';
     process.env.PROXY_API_KEY = 'sk-proxy-secret-for-test';
     manager = new ChannelBridgeManager();
+    const port = nextPort++;
     await manager.start({
-      port: PORT, apiKey, cliPath: 'claude', defaultModel: 'm', timeoutMs: 5000, command: FAKE_BRIDGE,
+      port, apiKey, cliPath: 'claude', defaultModel: 'm', timeoutMs: 5000, command: FAKE_BRIDGE,
     });
-    const res = await fetch(`http://127.0.0.1:${PORT}/env`);
+    const res = await fetch(`http://127.0.0.1:${port}/env`);
     return await res.json() as { key: string | null; admin: string | null; proxy: string | null };
   }
 
