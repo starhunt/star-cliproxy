@@ -80,6 +80,10 @@ export class ClaudeProvider extends BaseProvider {
     if (!channelOptions.endpoint_url && channelOptions.managed) {
       channelOptions.endpoint_url = `http://127.0.0.1:${channelOptions.bridge_port ?? 8788}`;
     }
+    // managed bridge는 api_key 미설정 시 매니저가 생성한 키로 뜨므로 같은 키로 제출한다 (#53)
+    if (channelOptions.managed) {
+      channelOptions.api_key = channelBridgeManager.resolveApiKey(channelOptions.api_key);
+    }
     return {
       model: options.model || effective.default_model,
       channelOptions,

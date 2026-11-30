@@ -1,4 +1,5 @@
 import { spawn, exec, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { stripProxySecrets } from '../utils/child-env.js';
@@ -85,6 +86,16 @@ export class ChannelBridgeManager {
   private apiKey?: string;
   private lastError?: string;
   private launchCommand?: string;
+  private generatedApiKey?: string;
+
+  // bridge 인증 키 결정 (#53). 설정된 api_key가 없으면 이 서버 프로세스 수명 동안 쓰는
+  // 임의 키를 만들어, 무인증 bridge가 뜨는 일이 없게 한다. bridge를 띄우는 쪽(start)과
+  // job을 제출하는 쪽(claude provider)이 같은 값을 얻도록 한 곳에서 결정한다.
+  resolveApiKey(configured: string | undefined): string {
+    if (configured) return configured;
+    this.generatedApiKey ??= randomBytes(32).toString('hex');
+    return this.generatedApiKey;
+  }
 
   isRunning(): boolean {
     return !!this.child && this.child.exitCode === null && !this.child.killed;
@@ -95,10 +106,11 @@ export class ChannelBridgeManager {
 
     const host = opts.host || '127.0.0.1';
     const port = opts.port;
+    const apiKey = this.resolveApiKey(opts.apiKey);
 
     // 백엔드 재시작 등으로 child 핸들을 잃은 고아 bridge가 포트를 물고 있으면 정리한다
     // (그대로 두면 새 bridge가 EADDRINUSE로 죽고 status만 거짓으로 '실행 중'이 된다).
-    if (await isOurBridge(host, port, opts.apiKey)) {
+    if (await isOurBridge(host, port, apiKey)) {
       await killPort(port);
       await sleep(600);
     }
@@ -118,7 +130,7 @@ export class ChannelBridgeManager {
       BRIDGE_EXTRA_ARGS: JSON.stringify(opts.extraArgs ?? []),
       BRIDGE_MAX_CONCURRENT: String(opts.maxConcurrent ?? 4),
     };
-    if (opts.apiKey) env.BRIDGE_API_KEY = opts.apiKey;
+    env.BRIDGE_API_KEY = apiKey;
     if (opts.workingDir) env.BRIDGE_WORKING_DIR = opts.workingDir;
 
     this.lastError = undefined;
@@ -131,7 +143,7 @@ export class ChannelBridgeManager {
     this.child = child;
     this.currentPort = port;
     this.currentHost = host;
-    this.apiKey = opts.apiKey;
+    this.apiKey = apiKey;
     this.startedAt = Date.now();
 
     child.stdout?.on('data', (d: Buffer) => process.stdout.write(`[channel-bridge] ${d}`));
@@ -156,7 +168,7 @@ export class ChannelBridgeManager {
       if (!this.isRunning()) {
         throw new Error(`Channel bridge failed to start: ${this.lastError ?? 'process exited early'}`);
       }
-      if (await pingHealth(host, port, opts.apiKey)) {
+      if (await pingHealth(host, port, apiKey)) {
         return this.status();
       }
       await sleep(300);
