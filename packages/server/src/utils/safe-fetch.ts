@@ -10,6 +10,7 @@ import { BlockList, isIP, type LookupFunction } from 'node:net';
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 
 const MAX_REDIRECTS = 3;
 
@@ -23,18 +24,29 @@ for (const [network, prefix] of [
   ['172.16.0.0', 12],    // private
   ['192.0.0.0', 24],     // IETF protocol assignments
   ['192.168.0.0', 16],   // private
+  ['192.0.2.0', 24],     // documentation (TEST-NET-1)
   ['198.18.0.0', 15],    // benchmarking
+  ['198.51.100.0', 24],  // documentation (TEST-NET-2)
+  ['203.0.113.0', 24],   // documentation (TEST-NET-3)
   ['224.0.0.0', 4],      // multicast
   ['240.0.0.0', 4],      // reserved + broadcast
 ] as const) {
   blockedRanges.addSubnet(network, prefix, 'ipv4');
 }
 for (const [network, prefix] of [
-  ['::', 128],           // unspecified
-  ['::1', 128],          // loopback
-  ['64:ff9b::', 96],     // NAT64 — 내부 IPv4로 변환될 수 있다
+  // IPv4를 품거나 터널링하는 대역은 내부 IPv4로 변환·라우팅될 수 있어 통째로 막는다.
+  // (IPv4-mapped ::ffff:0:0/96 은 BlockList가 위 IPv4 규칙으로 판정한다.)
+  ['::', 96],            // unspecified(::), loopback(::1), IPv4-compatible(::a.b.c.d, deprecated)
+  ['64:ff9b::', 96],     // NAT64 well-known prefix
+  ['64:ff9b:1::', 48],   // NAT64 local-use prefix
+  ['100::', 64],         // discard-only
+  ['2001::', 23],        // IETF protocol assignments (Teredo 2001::/32 등)
+  ['2001:db8::', 32],    // documentation
+  ['2002::', 16],        // 6to4
+  ['3fff::', 20],        // documentation
   ['fc00::', 7],         // unique local
   ['fe80::', 10],        // link-local
+  ['fec0::', 10],        // site-local (deprecated)
   ['ff00::', 8],         // multicast
 ] as const) {
   blockedRanges.addSubnet(network, prefix, 'ipv6');
@@ -55,9 +67,10 @@ function blockedError(target: string): Error {
 }
 
 // 소켓 연결에 쓰이는 DNS lookup을 감싸, 해석된 주소 중 하나라도 차단 대상이면 연결을 거부한다.
-function guardedLookup(isBlocked: AddressGuard): LookupFunction {
+// resolver는 테스트에서 DNS 응답을 주입하기 위한 것으로, 운영 코드는 기본값(dns.lookup)을 쓴다.
+export function guardedLookup(isBlocked: AddressGuard, resolver: typeof dnsLookup = dnsLookup): LookupFunction {
   return (hostname, options, callback) => {
-    dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+    resolver(hostname, { ...options, all: true }, (err, addresses) => {
       if (err) {
         callback(err, '', 0);
         return;
@@ -92,7 +105,7 @@ function requestOnce(url: URL, signal: AbortSignal, isBlocked: AddressGuard): Pr
       signal,
       agent: false,                       // 연결 재사용 없음 — 매 요청이 guardedLookup을 탄다
       lookup: guardedLookup(isBlocked),
-      headers: { Accept: '*/*' },
+      headers: { Accept: '*/*', 'Accept-Encoding': 'identity' },
     }, resolve);
     req.on('error', reject);
     req.end();
@@ -123,6 +136,25 @@ function readBody(res: IncomingMessage, maxBytes: number): Promise<Buffer> {
   });
 }
 
+// identity를 요청해도 압축해 보내는 서버가 있다. node:http는 fetch와 달리 자동으로 풀지 않으므로
+// 직접 푼다. maxOutputLength로 압축 폭탄도 같은 상한에 묶는다.
+function decodeBody(data: Buffer, encoding: string | undefined, maxBytes: number): Buffer {
+  const normalized = (encoding ?? 'identity').trim().toLowerCase();
+  if (normalized === 'identity' || normalized === '') return data;
+  const limit = { maxOutputLength: maxBytes };
+  try {
+    if (normalized === 'gzip' || normalized === 'x-gzip') return gunzipSync(data, limit);
+    if (normalized === 'deflate') return inflateSync(data, limit);
+    if (normalized === 'br') return brotliDecompressSync(data, limit);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw new Error(`Image too large: more than ${maxBytes} bytes after decompression`);
+    }
+    throw new Error(`Failed to decode ${normalized} response`);
+  }
+  throw new Error(`Unsupported content encoding: ${normalized}`);
+}
+
 // 주소 판정 함수를 주입받는 본체. 테스트가 로컬 서버로 리다이렉트/크기 제한을 검증할 수 있게 분리했다.
 // 운영 코드는 fetchPublicUrl만 쓴다.
 export async function fetchWithAddressGuard(
@@ -146,17 +178,20 @@ export async function fetchWithAddressGuard(
     const res = await requestOnce(current, signal, isBlocked);
     const status = res.statusCode ?? 0;
 
+    // 리다이렉트/오류 응답의 본문은 쓰지 않는다. 흘려보내며 받으면(resume) 크기 상한 없이
+    // 대역폭과 연결을 점유하므로 즉시 끊는다 (agent:false라 재사용할 연결도 없다).
     if (status >= 300 && status < 400 && res.headers.location) {
-      res.resume();
+      res.destroy();
       current = new URL(res.headers.location, current);
       continue;
     }
     if (status < 200 || status >= 300) {
-      res.resume();
+      res.destroy();
       throw new Error(`Failed to fetch image: HTTP ${status}`);
     }
 
-    const data = await readBody(res, options.maxBytes);
+    const raw = await readBody(res, options.maxBytes);
+    const data = decodeBody(raw, res.headers['content-encoding'], options.maxBytes);
     return { data, mediaType: res.headers['content-type'] ?? undefined };
   }
 

@@ -48,6 +48,12 @@ describe('stripProxySecrets', () => {
     expect(env).toEqual({ PATH: '/usr/bin' });
   });
 
+  // bridge 프로세스 env에는 BRIDGE_API_KEY가 있다. claude 자식이 이를 읽으면
+  // 프록시 인증·rate limit을 건너뛰고 bridge에 직접 job을 넣을 수 있다.
+  it('채널 브리지 키도 제거한다', () => {
+    expect(stripProxySecrets({ BRIDGE_API_KEY: 'k', PATH: '/usr/bin' })).toEqual({ PATH: '/usr/bin' });
+  });
+
   it('원본 객체를 변형하지 않는다', () => {
     const source = { ADMIN_TOKEN: 'a', PATH: '/usr/bin' };
     stripProxySecrets(source);

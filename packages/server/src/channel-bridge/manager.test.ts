@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { ChannelBridgeManager } from './manager.js';
 
 describe('ChannelBridgeManager.resolveApiKey', () => {
@@ -19,5 +19,51 @@ describe('ChannelBridgeManager.resolveApiKey', () => {
   it('매니저마다 다른 키를 생성한다', () => {
     expect(new ChannelBridgeManager().resolveApiKey(undefined))
       .not.toBe(new ChannelBridgeManager().resolveApiKey(undefined));
+  });
+});
+
+// start()가 실제로 띄운 프로세스의 환경을 확인한다 — resolveApiKey만 검증해서는
+// "키를 만들었지만 bridge에 넘기지 않는" 배선 누락을 잡지 못한다.
+describe('ChannelBridgeManager.start — 자식 프로세스 환경 배선', () => {
+  const PORT = 18970;
+  // 어떤 경로든 자기 환경 일부를 JSON으로 돌려주는 가짜 bridge (/health 200으로 ready 판정 통과)
+  const FAKE_BRIDGE = `"${process.execPath}" -e "require('http').createServer((q,s)=>s.end(JSON.stringify({key:process.env.BRIDGE_API_KEY||null,admin:process.env.ADMIN_TOKEN||null,proxy:process.env.PROXY_API_KEY||null}))).listen(+process.env.BRIDGE_PORT,'127.0.0.1')"`;
+
+  let manager: ChannelBridgeManager | null = null;
+  const savedAdmin = process.env.ADMIN_TOKEN;
+  const savedProxy = process.env.PROXY_API_KEY;
+
+  afterEach(async () => {
+    await manager?.stop();
+    manager = null;
+    if (savedAdmin === undefined) delete process.env.ADMIN_TOKEN; else process.env.ADMIN_TOKEN = savedAdmin;
+    if (savedProxy === undefined) delete process.env.PROXY_API_KEY; else process.env.PROXY_API_KEY = savedProxy;
+  });
+
+  async function startAndReadEnv(apiKey?: string): Promise<{ key: string | null; admin: string | null; proxy: string | null }> {
+    process.env.ADMIN_TOKEN = 'admin-secret-for-test';
+    process.env.PROXY_API_KEY = 'sk-proxy-secret-for-test';
+    manager = new ChannelBridgeManager();
+    await manager.start({
+      port: PORT, apiKey, cliPath: 'claude', defaultModel: 'm', timeoutMs: 5000, command: FAKE_BRIDGE,
+    });
+    const res = await fetch(`http://127.0.0.1:${PORT}/env`);
+    return await res.json() as { key: string | null; admin: string | null; proxy: string | null };
+  }
+
+  it.skipIf(process.platform === 'win32')('api_key 미설정이면 생성한 키를 bridge에 넘긴다', async () => {
+    const env = await startAndReadEnv(undefined);
+    expect(env.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(env.key).toBe(manager!.resolveApiKey(undefined));
+  });
+
+  it.skipIf(process.platform === 'win32')('설정된 api_key는 그대로 넘긴다', async () => {
+    expect((await startAndReadEnv('configured-key')).key).toBe('configured-key');
+  });
+
+  it.skipIf(process.platform === 'win32')('bridge 프로세스는 프록시 시크릿을 상속하지 않는다', async () => {
+    const env = await startAndReadEnv(undefined);
+    expect(env.admin).toBeNull();
+    expect(env.proxy).toBeNull();
   });
 });

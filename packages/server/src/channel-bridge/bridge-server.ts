@@ -122,7 +122,9 @@ export class ChannelBridge {
     if (req.headers.origin) return 'Cross-origin browser requests are not allowed';
     if (LOOPBACK_BIND_HOSTS.has(this.opts.host)) {
       const port = this.opts.port;
-      const allowed = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
+      const names = ['127.0.0.1', 'localhost', '[::1]'];
+      // 기본 포트(80)면 클라이언트가 Host에 포트를 붙이지 않는다
+      const allowed = new Set([...names.map((n) => `${n}:${port}`), ...(port === 80 ? names : [])]);
       if (!allowed.has((req.headers.host ?? '').toLowerCase())) return 'Unexpected Host header';
     }
     return null;
@@ -173,8 +175,9 @@ export class ChannelBridge {
 
   private async handleSubmit(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // application/json은 브라우저에서 preflight 없이 보낼 수 없다 (text/plain 등 simple request 차단)
-    const contentType = (req.headers['content-type'] ?? '').toLowerCase();
-    if (!contentType.startsWith('application/json')) {
+    // 파라미터(; charset=...)를 뗀 미디어 타입이 정확히 일치해야 한다 (application/jsonp 등 배제)
+    const mediaType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
       this.sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json' });
       return;
     }
