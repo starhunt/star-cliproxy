@@ -182,21 +182,39 @@ describe('CodexProvider - structured output', () => {
     expect(spawnMock.mock.calls[0][1] as string[]).not.toContain('--output-schema');
   });
 
-  it('스키마 요청 시 resume 분기를 타지 않음 (codex resume은 --output-schema 미지원)', async () => {
-    mockSpawn(JSON.stringify({
-      type: 'item.completed',
-      item: { type: 'agent_message', text: '{"answer":"blue"}' },
-    }));
+  // codex 0.172: `exec resume`이 --output-schema를 받는다 (실측: 컨텍스트 유지 + 스키마 준수).
+  it('스키마 요청도 세션을 재사용하고 resume에 --output-schema를 넘긴다', async () => {
+    mockSpawn([
+      JSON.stringify({ type: 'thread.started', thread_id: '019fcfc9-f729-78f0-af04-cf5b2440ec06' }),
+      JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '{"answer":"blue"}' } }),
+    ].join('\n'));
     const provider = new CodexProvider(config('codex', {
       cli_options: { enable_session_reuse: true },
     }));
-    // 세션이 있더라도 스키마 요청이면 새 exec여야 한다.
     await provider.execute(codexOptions({ clientKey: 'client-1', chatResponseFormat: jsonSchemaFormat }));
     await provider.execute(codexOptions({ clientKey: 'client-1', chatResponseFormat: jsonSchemaFormat }));
 
     const secondArgs = spawnMock.mock.calls[1][1] as string[];
-    expect(secondArgs).not.toContain('resume');
+    expect(secondArgs.slice(0, 2)).toEqual(['exec', 'resume']);
     expect(secondArgs).toContain('--output-schema');
+  });
+
+  // codex는 모델 오류 등을 stderr가 아니라 stdout JSONL의 error 이벤트로 낸다.
+  // stderr만 실으면 "exited with code 1: " 처럼 사유 없는 에러가 된다.
+  it('비정상 종료 시 stdout의 오류 이벤트를 에러 메시지에 싣는다', async () => {
+    mockSpawn([
+      JSON.stringify({ type: 'thread.started', thread_id: '019fcfc9-f729-78f0-af04-cf5b2440ec06' }),
+      JSON.stringify({ type: 'item.completed', item: { id: 'item_0', type: 'error', message: 'Model metadata for `gpt-5.5` not found.' } }),
+      JSON.stringify({ type: 'error', message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }),
+      JSON.stringify({ type: 'turn.failed', error: { message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." } }),
+    ].join('\n'), '', 1);
+    const provider = new CodexProvider(config('codex'));
+    const error = await provider.execute(codexOptions()).catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain('exited with code 1');
+    expect((error as Error).message).toContain("The 'gpt-5.5' model is not supported");
+    // 같은 문장을 두 번 싣지 않는다 (error + turn.failed 중복)
+    expect((error as Error).message.split('model is not supported').length - 1).toBe(1);
   });
 
   it('json_schema만 강제 가능하다고 선언 (app-server 모드는 미지원)', () => {

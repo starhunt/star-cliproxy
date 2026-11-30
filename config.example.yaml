@@ -56,7 +56,7 @@ providers:
   codex:
     enabled: true
     cli_path: "codex"
-    default_model: "gpt-5.5"
+    default_model: "gpt-6-luna"         # `codex debug models`로 현행 카탈로그 확인
     max_concurrent: 10
     timeout_ms: 300000
     extra_args:
@@ -83,7 +83,7 @@ providers:
   copilot:
     enabled: true
     cli_path: "copilot"
-    default_model: "claude-sonnet-4-6"
+    default_model: "claude-sonnet-5"    # 카탈로그는 계정 플랜에 따라 다름 (`copilot help config`)
     max_concurrent: 10
     timeout_ms: 300000
     extra_args:
@@ -296,33 +296,33 @@ model_mappings:
   #   actual_model: "claude-sonnet-4-6"
   # - alias: "codex-tools"
   #   provider: "codex-tools"
-  #   actual_model: "gpt-5.5"
+  #   actual_model: "gpt-6-luna"
   # - alias: "grok-tools"
   #   provider: "grok-tools"
   #   actual_model: "grok-4.5"
   # Codex/OpenAI models
-  - alias: "gpt-5.5"
+  - alias: "gpt-6.2-sol"
     provider: "codex"
-    actual_model: "gpt-5.5"
-  - alias: "gpt-5.4-mini"
+    actual_model: "gpt-6.2-sol"
+  - alias: "gpt-6-luna"
     provider: "codex"
-    actual_model: "gpt-5.4-mini"
+    actual_model: "gpt-6-luna"
   # Copilot models
   - alias: "copilot-sonnet"
     provider: "copilot"
-    actual_model: "claude-sonnet-4-6"
+    actual_model: "claude-sonnet-5"
   - alias: "copilot-gpt"
     provider: "copilot"
-    actual_model: "gpt-5.4"
+    actual_model: "gpt-5.6-luna"
   # Gemini CLI는 단종됨(agy로 대체) → gemini-pro/gemini-flash 매핑 제거.
   # gemini provider를 다시 켜면 여기에 매핑을 추가하세요.
   # Antigravity (agy) — 자동 최상위 + 한 단계 가벼운 명시적 모델.
   - alias: "antigravity"
     provider: "agy"
     actual_model: "antigravity"          # placeholder → --model 생략, agy 자동 선택
-  - alias: "gemini-3.6-flash-high"
+  - alias: "gemini-3.8-flash-high"
     provider: "agy"
-    actual_model: "gemini-3.6-flash"
+    actual_model: "gemini-3.8-flash"
     reasoning_effort: "high"
 
   # xAI Grok Build — 현재 카탈로그에 별도의 하위 모델이 없어 하나만 등록.

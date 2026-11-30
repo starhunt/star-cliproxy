@@ -1,4 +1,7 @@
-import Ajv, { type ErrorObject } from 'ajv';
+import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
+import Ajv2019 from 'ajv/dist/2019.js';
+import Ajv2020 from 'ajv/dist/2020.js';
+import { describeCodexFailure } from './codex-errors.js';
 import { nanoid } from 'nanoid';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -109,6 +112,22 @@ function createSchemaValidator(): Ajv {
   // 요청마다 인스턴스를 분리해 서로 다른 클라이언트가 같은 $id를 쓰는 스키마를
   // 제출해도 Ajv의 전역 schema registry가 충돌하지 않게 한다.
   return new Ajv({ allErrors: true, strict: false });
+}
+
+// tool parameters는 클라이언트가 만든 스키마라 draft가 제각각이다 (pydantic·zod는 2020-12를 붙인다).
+// 기본 Ajv는 draft-07 메타스키마만 알아서, 다른 "$schema"가 있으면 컴파일 자체가 실패한다.
+// 선언된 draft에 맞는 Ajv로 컴파일하고, Ajv가 모르는 draft(04/06 등)는 "$schema"만 떼고
+// draft-07 규칙으로 검증한다.
+function compileToolParameters(parameters: Record<string, unknown>): ValidateFunction {
+  const ajvOptions = { allErrors: true, strict: false };
+  const draft = typeof parameters.$schema === 'string' ? parameters.$schema : '';
+  if (draft.includes('2020-12')) return new Ajv2020(ajvOptions).compile(parameters);
+  if (draft.includes('2019-09')) return new Ajv2019(ajvOptions).compile(parameters);
+  if (draft && !draft.includes('draft-07')) {
+    const { $schema: _unsupportedDraft, ...withoutDraft } = parameters;
+    return new Ajv(ajvOptions).compile(withoutDraft);
+  }
+  return new Ajv(ajvOptions).compile(parameters);
 }
 
 function resolveToolPolicy(options: ExecuteOptions): ToolPolicy {
@@ -321,7 +340,7 @@ function validateEnvelope(
     const parameters = tool.function.parameters ?? { type: 'object' };
     let validateArguments;
     try {
-      validateArguments = schemaValidator.compile(parameters);
+      validateArguments = compileToolParameters(parameters);
     } catch (error) {
       throw new Error(
         `tool "${call.name}"의 parameters JSON Schema를 컴파일할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`,
@@ -797,8 +816,8 @@ export class ToolBridgeProvider extends BaseProvider {
     );
 
     if (options.reasoningEffort) {
-      const effort = options.reasoningEffort === 'max' ? 'xhigh' : options.reasoningEffort;
-      args.push('-c', `model_reasoning_effort=${effort}`);
+      // codex 0.172 카탈로그의 모든 모델이 low~max를 지원한다 — 그대로 전달
+      args.push('-c', `model_reasoning_effort=${options.reasoningEffort}`);
     }
     if (model) args.push('-m', model);
     args.push('-');
@@ -835,7 +854,8 @@ export class ToolBridgeProvider extends BaseProvider {
         '--disable-web-search',
         '--no-subagents',
         '--no-memory',
-        '--no-plan',
+        // grok 1.x는 --no-plan과 --permission-mode plan을 함께 받지 않는다(exit 2).
+        // 읽기 전용을 보장하는 쪽(plan)을 남긴다. 도구 자체는 --tools ''로 이미 비어 있다.
         '--permission-mode', 'plan',
       );
     }
@@ -848,10 +868,9 @@ export class ToolBridgeProvider extends BaseProvider {
 
   override async execute(options: ExecuteOptions): Promise<ExecuteResult> {
     const runOptions = { ...options, stream: false };
-    const schemaValidator = createSchemaValidator();
     for (const tool of resolveToolPolicy(runOptions).tools) {
       try {
-        schemaValidator.compile(tool.function.parameters ?? { type: 'object' });
+        compileToolParameters(tool.function.parameters ?? { type: 'object' });
       } catch (error) {
         throw new Error(
           `tool "${tool.function.name}"의 parameters JSON Schema를 컴파일할 수 없습니다: ${error instanceof Error ? error.message : String(error)}`,
@@ -899,7 +918,7 @@ export class ToolBridgeProvider extends BaseProvider {
       options.onDebug?.({ cliArgs: [this.config.cli_path, ...args], stdout, stderr });
 
       if (exitCode !== 0) {
-        throw new Error(`${this.name} CLI exited with code ${exitCode}: ${stderr}`);
+        throw new Error(`${this.name} CLI exited with code ${exitCode}: ${describeCodexFailure(stdout, stderr)}`);
       }
       return parseCodexToolBridgeOutput(stdout, options);
     } finally {

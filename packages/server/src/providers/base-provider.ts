@@ -102,11 +102,17 @@ export abstract class BaseProvider {
 
     if (exitCode !== 0) {
       options.onDebug?.({ cliArgs: this.fullCommand(args), stdout, stderr });
-      throw new Error(`${this.name} CLI exited with code ${exitCode}: ${stderr}`);
+      throw new Error(`${this.name} CLI exited with code ${exitCode}: ${this.describeFailure(stdout, stderr)}`);
     }
 
     options.onDebug?.({ cliArgs: this.fullCommand(args), stdout, stderr });
     return this.parseNonStreamOutput(stdout, options);
+  }
+
+  // 비정상 종료 시 에러 메시지에 실을 사유. 기본은 stderr.
+  // 사유를 stdout으로 내는 CLI(codex)는 서브클래스에서 오버라이드한다.
+  protected describeFailure(_stdout: string, stderr: string): string {
+    return stderr;
   }
 
   // streaming 실행
