@@ -18,6 +18,7 @@ import type {
 } from '@star-cliproxy/shared';
 import { streamChunkToEvents } from '@star-cliproxy/shared';
 import { getParserForProvider } from '../utils/stream-transformer.js';
+import { stripProxySecrets } from '../utils/child-env.js';
 
 // 활성 자식 프로세스 추적 — 서버 종료 시 전체 정리용
 const activeProcesses = new Set<ChildProcess>();
@@ -188,7 +189,8 @@ export abstract class BaseProvider {
   // 부모 프로세스(Claude Code)의 환경변수를 정리하여 중첩 감지 방지
   // 서브클래스에서도 재사용할 수 있도록 protected로 공개
   protected getCleanEnv(): Record<string, string | undefined> {
-    const env = { ...process.env };
+    // 프록시 시크릿(ADMIN_TOKEN 등)은 CLI 에이전트에 물려주지 않는다 (#53)
+    const env = stripProxySecrets({ ...process.env });
     delete env.CLAUDECODE;
     delete env.CLAUDE_CODE_ENTRYPOINT;
     delete env.CLAUDE_CODE_SESSION_ACCESS_TOKEN;

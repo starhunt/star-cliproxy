@@ -35,6 +35,16 @@ const options: BridgeServerOptions = {
   maxQueue: envInt('BRIDGE_MAX_QUEUE') ?? 256,
 };
 
+// 무인증 bridge는 띄우지 않는다 (#53). ChannelBridgeManager는 항상 키를 넘긴다.
+// 직접 실행해 인증 없이 써야 한다면 위험을 인지하고 명시적으로 켜야 한다.
+if (!options.apiKey && process.env.BRIDGE_ALLOW_UNAUTHENTICATED !== '1') {
+  console.error(
+    '[channel-bridge] BRIDGE_API_KEY is required. The bridge runs claude with permissions bypassed; '
+    + 'set BRIDGE_API_KEY, or BRIDGE_ALLOW_UNAUTHENTICATED=1 to run without auth.',
+  );
+  process.exit(1);
+}
+
 const bridge = new ChannelBridge(options);
 
 bridge.listen()

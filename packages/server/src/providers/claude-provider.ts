@@ -1,4 +1,4 @@
-import type { ChatResponseFormat, ExecuteOptions, ExecuteResult, ProviderEvent, ProviderConfigYaml, HealthStatus } from '@star-cliproxy/shared';
+import type { ChatResponseFormat, ClaudeChannelOptions, ExecuteOptions, ExecuteResult, ProviderEvent, ProviderConfigYaml, HealthStatus } from '@star-cliproxy/shared';
 import { BaseProvider } from './base-provider.js';
 import { requireStructuredOutput, schemaArgument, shouldBufferStream, wantsSchemaEnforcement } from './structured-output.js';
 import { convertMessages } from '../utils/message-converter.js';
@@ -23,6 +23,35 @@ async function pingBridgeHealth(baseUrl: string, apiKey?: string): Promise<boole
   } catch {
     return false;
   }
+}
+
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+// managed bridge용 channel 옵션 보정 (#53).
+// - endpoint_url을 비워두면 bridge_port로 자동 유추 (대시보드 안내와 일치)
+// - 내장 bridge는 api_key 미설정 시 매니저가 생성한 키로 뜨므로 같은 키로 제출한다.
+//   단 endpoint가 내장 bridge(loopback + bridge_port)를 가리킬 때만 — 매핑 override로
+//   endpoint만 외부로 바꾼 경우 생성 키를 그 호스트로 보내지 않는다.
+export function resolveManagedChannelOptions(
+  options: ClaudeChannelOptions,
+  resolveApiKey: (configured: string | undefined) => string,
+): ClaudeChannelOptions {
+  if (!options.managed) return options;
+  const port = options.bridge_port ?? 8788;
+  const resolved = { ...options };
+  if (!resolved.endpoint_url) resolved.endpoint_url = `http://127.0.0.1:${port}`;
+
+  let pointsToManagedBridge = false;
+  try {
+    const url = new URL(resolved.endpoint_url);
+    pointsToManagedBridge = url.protocol === 'http:'
+      && LOOPBACK_HOSTNAMES.has(url.hostname)
+      && Number(url.port || 80) === port;
+  } catch {
+    // 잘못된 URL — 제출 단계에서 에러로 드러난다. 키는 보내지 않는다.
+  }
+  if (pointsToManagedBridge) resolved.api_key = resolveApiKey(resolved.api_key);
+  return resolved;
 }
 
 export class ClaudeProvider extends BaseProvider {
@@ -75,11 +104,10 @@ export class ClaudeProvider extends BaseProvider {
   }
 
   private buildChannelConfig(options: ExecuteOptions, effective: ProviderConfigYaml): ChannelExecutorConfig {
-    const channelOptions = { ...(effective.channel_options ?? {}) };
-    // managed bridge일 때 endpoint_url을 비워두면 bridge_port로 자동 유추 (대시보드 안내와 일치)
-    if (!channelOptions.endpoint_url && channelOptions.managed) {
-      channelOptions.endpoint_url = `http://127.0.0.1:${channelOptions.bridge_port ?? 8788}`;
-    }
+    const channelOptions = resolveManagedChannelOptions(
+      effective.channel_options ?? {},
+      (configured) => channelBridgeManager.resolveApiKey(configured),
+    );
     return {
       model: options.model || effective.default_model,
       channelOptions,

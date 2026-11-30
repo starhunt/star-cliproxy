@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import type { ChatMessage, ChatMessageContent, ChatMessageContentPart } from '@star-cliproxy/shared';
 import { convertMessagesToSinglePrompt, isImagePart } from './message-converter.js';
+import { fetchPublicUrl } from './safe-fetch.js';
 
 const MAX_IMAGE_BYTES = 16 * 1024 * 1024; // 16MB
 const FETCH_TIMEOUT_MS = 10_000;
@@ -71,53 +72,9 @@ function extensionFromMediaType(mt?: string): string {
   return map[mt.toLowerCase().split(';')[0].trim()] ?? 'bin';
 }
 
-const PRIVATE_HOST_PATTERNS: RegExp[] = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^169\.254\./,
-  /^0\./,
-  /^::1$/,
-  /^fe80:/i,
-  /^fc[0-9a-f]{2}:/i,
-  /^fd[0-9a-f]{2}:/i,
-];
-
-function isPrivateHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, '');
-  return PRIVATE_HOST_PATTERNS.some((re) => re.test(h));
-}
-
-async function downloadImage(url: string): Promise<{ data: Buffer; mediaType?: string }> {
-  const u = new URL(url);
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new Error(`Unsupported URL protocol: ${u.protocol}`);
-  }
-  if (isPrivateHost(u.hostname)) {
-    throw new Error(`Refusing to fetch private/internal host: ${u.hostname}`);
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, { signal: controller.signal, redirect: 'follow' });
-    if (!res.ok) throw new Error(`Failed to fetch image: HTTP ${res.status}`);
-
-    const cl = res.headers.get('content-length');
-    if (cl && Number.parseInt(cl, 10) > MAX_IMAGE_BYTES) {
-      throw new Error(`Image too large: ${cl} bytes (limit ${MAX_IMAGE_BYTES})`);
-    }
-
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > MAX_IMAGE_BYTES) {
-      throw new Error(`Image too large: ${buf.length} bytes (limit ${MAX_IMAGE_BYTES})`);
-    }
-    return { data: buf, mediaType: res.headers.get('content-type') ?? undefined };
-  } finally {
-    clearTimeout(timeout);
-  }
+// 원격 이미지는 SSRF 방어 fetch로만 가져온다 — 연결 IP 기준 차단, 리다이렉트 단계별 재검증 (safe-fetch.ts)
+function downloadImage(url: string): Promise<{ data: Buffer; mediaType?: string }> {
+  return fetchPublicUrl(url, { timeoutMs: FETCH_TIMEOUT_MS, maxBytes: MAX_IMAGE_BYTES });
 }
 
 async function imageRefToTempFile(ref: ImageRef): Promise<string> {

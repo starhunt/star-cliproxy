@@ -41,6 +41,7 @@ interface JobParams {
 }
 
 const VALID_EFFORTS = new Set<ReasoningEffort>(['low', 'medium', 'high', 'xhigh', 'max']);
+const LOOPBACK_BIND_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 // PTY 경로는 토큰 usage를 제공하지 않으므로 길이 기반 추정치를 반환한다.
 function estimateUsage(prompt: string, content: string): TokenUsage {
@@ -113,6 +114,22 @@ export class ChannelBridge {
     return safeEqual(token, this.opts.apiKey);
   }
 
+  // 브라우저를 경유한 요청을 막는다 (#53). bridge는 권한 우회 상태의 claude에 프롬프트를 넣으므로,
+  // 사용자가 연 임의 웹페이지가 loopback으로 job을 제출하면 곧 호스트 명령 실행이다.
+  // - Origin: 정상 클라이언트(executor)는 서버 간 호출이라 보내지 않는다.
+  // - Host: DNS rebinding이면 공격자 도메인이 들어온다. loopback 바인딩일 때만 검사한다.
+  private rejectBrowserRequest(req: IncomingMessage): string | null {
+    if (req.headers.origin) return 'Cross-origin browser requests are not allowed';
+    if (LOOPBACK_BIND_HOSTS.has(this.opts.host)) {
+      const port = this.opts.port;
+      const names = ['127.0.0.1', 'localhost', '[::1]'];
+      // 기본 포트(80)면 클라이언트가 Host에 포트를 붙이지 않는다
+      const allowed = new Set([...names.map((n) => `${n}:${port}`), ...(port === 80 ? names : [])]);
+      if (!allowed.has((req.headers.host ?? '').toLowerCase())) return 'Unexpected Host header';
+    }
+    return null;
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? '/', `http://${this.opts.host}:${this.opts.port}`);
     const path = url.pathname;
@@ -128,6 +145,12 @@ export class ChannelBridge {
         model: this.opts.defaultModel,
         service: 'star-cliproxy-channel-bridge',
       });
+      return;
+    }
+
+    const browserRejection = this.rejectBrowserRequest(req);
+    if (browserRejection) {
+      this.sendJson(res, 403, { ok: false, error: browserRejection });
       return;
     }
 
@@ -151,6 +174,14 @@ export class ChannelBridge {
   }
 
   private async handleSubmit(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // application/json은 브라우저에서 preflight 없이 보낼 수 없다 (text/plain 등 simple request 차단)
+    // 파라미터(; charset=...)를 뗀 미디어 타입이 정확히 일치해야 한다 (application/jsonp 등 배제)
+    const mediaType = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
+      this.sendJson(res, 415, { ok: false, error: 'Content-Type must be application/json' });
+      return;
+    }
+
     let body: Record<string, unknown>;
     try {
       body = await this.readJson(req);

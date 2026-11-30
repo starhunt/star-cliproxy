@@ -67,6 +67,8 @@ CLIProxy resolves the session in this order:
 2. API key id (fallback)
 3. `"anonymous"`
 
+Session ids are scoped to the API key that sent them: the same `X-Cliproxy-Session-Id` under two different API keys maps to two separate sessions, so one key can never resume another key's conversation.
+
 ### Recommended formats
 
 ```
