@@ -5,6 +5,7 @@ import { loadConfig } from './config/loader.js';
 import { createApp } from './app.js';
 import { closeDatabase } from './db/client.js';
 import { killAllChildProcesses } from './providers/base-provider.js';
+import { scrubProxySecretsFromProcessEnv } from './utils/child-env.js';
 
 // 프로젝트 루트 디렉토리 계산 (packages/server/src/index.ts → 3단계 상위)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -16,6 +17,8 @@ dotenvConfig({ path: resolve(PROJECT_ROOT, '.env') });
 async function main() {
   const configPath = process.env.CONFIG_PATH ?? resolve(PROJECT_ROOT, 'config.yaml');
   const config = loadConfig(configPath);
+  // 시크릿은 config에 담겼으므로 env에서 지워 자식 프로세스(플러그인 포함) 상속을 막는다 (#53)
+  scrubProxySecretsFromProcessEnv();
 
   const app = await createApp(config, dirname(configPath));
 

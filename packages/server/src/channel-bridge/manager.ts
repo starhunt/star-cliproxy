@@ -1,6 +1,7 @@
 import { spawn, exec, type ChildProcess } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { stripProxySecrets } from '../utils/child-env.js';
 
 // 내장 Channel bridge 프로세스의 라이프사이클 관리자 (서버 전역 단일 인스턴스).
 // 대시보드 Claude 설정 화면에서 start/stop/restart/status로 제어한다.
@@ -108,7 +109,7 @@ export class ChannelBridgeManager {
     this.launchCommand = label;
 
     const env: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...stripProxySecrets(process.env),
       BRIDGE_PORT: String(port),
       BRIDGE_HOST: host,
       BRIDGE_CLI_PATH: opts.cliPath,

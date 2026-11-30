@@ -5,6 +5,7 @@ import { writeFileSync, mkdtempSync, rmSync, chmodSync, existsSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stripProxySecrets } from '../utils/child-env.js';
 
 // 단일 job을 interactive Claude Code 세션(`-p` 없음)으로 실행하는 1회용 실행기.
 // claude를 PTY로 띄우고 프롬프트를 stdin에 주입한 뒤, 모델이 report_result MCP tool로
@@ -79,7 +80,7 @@ function sanitizeInteractiveArgs(args: string[]): { kept: string[]; dropped: str
 }
 
 function cleanClaudeEnv(): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+  const env = stripProxySecrets({ ...process.env });
   for (const k of [
     'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ACCESS_TOKEN',
     'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CODE_ENABLE_TASKS', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS',
