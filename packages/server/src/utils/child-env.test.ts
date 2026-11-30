@@ -70,6 +70,28 @@ describe('scrubProxySecretsFromProcessEnv', () => {
   });
 });
 
+// config.yaml은 "${아무_이름}"으로 시크릿을 받을 수 있다. 이름 목록만으로는 놓친다.
+describe('scrubProxySecretsFromProcessEnv — 값 기준 제거', () => {
+  afterEach(() => {
+    delete process.env.CLIPROXY_ADMIN_CUSTOM;
+    delete process.env.UNRELATED_SAME_PREFIX;
+  });
+
+  it('다른 이름의 변수라도 값이 시크릿과 같으면 지운다', () => {
+    process.env.CLIPROXY_ADMIN_CUSTOM = 'custom-admin-secret';
+    process.env.UNRELATED_SAME_PREFIX = 'custom-admin-secret-but-longer';
+    scrubProxySecretsFromProcessEnv(['custom-admin-secret']);
+    expect(process.env.CLIPROXY_ADMIN_CUSTOM).toBeUndefined();
+    expect(process.env.UNRELATED_SAME_PREFIX).toBe('custom-admin-secret-but-longer');
+  });
+
+  it('빈 문자열 시크릿은 무시한다 (빈 값 변수를 지우지 않는다)', () => {
+    process.env.CLIPROXY_ADMIN_CUSTOM = '';
+    scrubProxySecretsFromProcessEnv(['']);
+    expect(process.env.CLIPROXY_ADMIN_CUSTOM).toBe('');
+  });
+});
+
 describe('BaseProvider 자식 프로세스 환경', () => {
   it('CLI 자식 프로세스는 ADMIN_TOKEN / PROXY_API_KEY를 상속하지 않는다', async () => {
     const provider = new EnvDumpProvider({

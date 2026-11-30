@@ -17,8 +17,16 @@ export function stripProxySecrets<T extends Record<string, string | undefined>>(
 
 // 설정 로드가 끝난 뒤 한 번 호출한다. 값은 이미 AppConfig에 들어 있으므로
 // process.env에 남겨둘 이유가 없고, 자체 spawn을 하는 플러그인까지 한 번에 막는다.
-export function scrubProxySecretsFromProcessEnv(): void {
+//
+// secretValues: 실제 시크릿 값들. config.yaml은 "${아무_이름}"으로 시크릿을 받을 수 있으므로
+// 이름 목록만으로는 놓친다 — 값이 정확히 일치하는 변수도 함께 지운다.
+export function scrubProxySecretsFromProcessEnv(secretValues: readonly string[] = []): void {
   for (const key of PROXY_SECRET_ENV_KEYS) {
     delete process.env[key];
+  }
+  const values = new Set(secretValues.filter((v) => v.length > 0));
+  if (values.size === 0) return;
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value !== undefined && values.has(value)) delete process.env[key];
   }
 }

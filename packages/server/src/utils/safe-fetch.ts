@@ -78,7 +78,8 @@ export function guardedLookup(isBlocked: AddressGuard, resolver: typeof dnsLooku
       const list = addresses as LookupAddress[];
       const blocked = list.find((a) => isBlocked(a.address));
       if (blocked || list.length === 0) {
-        callback(blockedError(`${hostname} (${blocked?.address ?? 'no address'})`), '', 0);
+        // 해석된 주소는 메시지에 싣지 않는다 — 이 메시지는 프롬프트를 거쳐 클라이언트에 보일 수 있다
+        callback(blockedError(hostname), '', 0);
         return;
       }
       if (options.all) callback(null, list);

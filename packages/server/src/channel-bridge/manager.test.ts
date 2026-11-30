@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { ChannelBridgeManager } from './manager.js';
 
 describe('ChannelBridgeManager.resolveApiKey', () => {
@@ -66,4 +68,17 @@ describe('ChannelBridgeManager.start — 자식 프로세스 환경 배선', () 
     expect(env.admin).toBeNull();
     expect(env.proxy).toBeNull();
   });
+});
+
+describe('standalone bridge 진입점 (start.ts)', () => {
+  const entry = fileURLToPath(new URL('./start.ts', import.meta.url));
+
+  it('BRIDGE_API_KEY 없이는 기동을 거부한다', () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, BRIDGE_PORT: '18969', BRIDGE_CLI_PATH: 'claude' };
+    delete env.BRIDGE_API_KEY;
+    delete env.BRIDGE_ALLOW_UNAUTHENTICATED;
+    const result = spawnSync(process.execPath, ['--import', 'tsx', entry], { env, timeout: 20_000, encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('BRIDGE_API_KEY is required');
+  }, 30_000);
 });

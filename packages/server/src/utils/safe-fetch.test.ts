@@ -100,6 +100,12 @@ describe('guardedLookup — DNS 해석 결과 기준 차단', () => {
     expect(err?.message).toMatch(/private|internal/i);
   });
 
+  it('거부 메시지에 해석된 내부 IP를 싣지 않는다 (내부 DNS 정보 노출 방지)', async () => {
+    const { err } = await run([{ address: '10.0.0.5', family: 4 }], false);
+    expect(err?.message).toContain('images.example.com');
+    expect(err?.message).not.toContain('10.0.0.5');
+  });
+
   it('공인/내부 주소가 섞인 응답도 거부 (일부만 내부여도 연결 대상이 될 수 있다)', async () => {
     const { err } = await run([{ address: '93.184.216.34', family: 4 }, { address: '127.0.0.1', family: 4 }], true);
     expect(err?.message).toMatch(/private|internal/i);

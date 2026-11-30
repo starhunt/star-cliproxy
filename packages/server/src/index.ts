@@ -6,6 +6,7 @@ import { createApp } from './app.js';
 import { closeDatabase } from './db/client.js';
 import { killAllChildProcesses } from './providers/base-provider.js';
 import { scrubProxySecretsFromProcessEnv } from './utils/child-env.js';
+import { channelBridgeManager } from './channel-bridge/manager.js';
 
 // 프로젝트 루트 디렉토리 계산 (packages/server/src/index.ts → 3단계 상위)
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +19,7 @@ async function main() {
   const configPath = process.env.CONFIG_PATH ?? resolve(PROJECT_ROOT, 'config.yaml');
   const config = loadConfig(configPath);
   // 시크릿은 config에 담겼으므로 env에서 지워 자식 프로세스(플러그인 포함) 상속을 막는다 (#53)
-  scrubProxySecretsFromProcessEnv();
+  scrubProxySecretsFromProcessEnv([config.auth.adminToken, ...config.auth.initialKeys.map((k) => k.key)]);
 
   const app = await createApp(config, dirname(configPath));
 
@@ -46,6 +47,8 @@ async function main() {
   const shutdown = async () => {
     console.log('\nShutting down...');
     killAllChildProcesses();
+    // 내장 bridge를 남겨두면 고아가 되고, 재시작한 서버는 새로 생성한 키로 제출해 401이 난다 (#53)
+    await channelBridgeManager.stop();
     await app.close();
     closeDatabase();
     process.exit(0);
