@@ -75,16 +75,17 @@ describe('CodexProvider buildArgs — reasoning_effort', () => {
     expect(args).toContain('model_reasoning_effort=medium');
   });
 
-  it('xhigh는 high로 폴백', () => {
+  // codex 0.172: 카탈로그의 모든 모델이 low~max를 지원한다 (`codex debug models`).
+  it('xhigh는 그대로 전달', () => {
     const p = new CodexProvider(baseConfig());
     const args = callBuildArgs(p, baseOptions({ reasoningEffort: 'xhigh' }));
-    expect(args).toContain('model_reasoning_effort=high');
+    expect(args).toContain('model_reasoning_effort=xhigh');
   });
 
-  it('max도 high로 폴백', () => {
+  it('max도 그대로 전달', () => {
     const p = new CodexProvider(baseConfig());
     const args = callBuildArgs(p, baseOptions({ reasoningEffort: 'max' }));
-    expect(args).toContain('model_reasoning_effort=high');
+    expect(args).toContain('model_reasoning_effort=max');
   });
 
   it('extra_args에 model_reasoning_effort 직접 넣었으면 자동 주입 안 함', () => {
@@ -112,11 +113,11 @@ describe('CopilotProvider buildArgs — reasoning_effort', () => {
     expect(args[idx + 1]).toBe('high');
   });
 
-  it('max는 xhigh로 폴백 (Copilot은 max 미지원)', () => {
+  it('max는 그대로 전달 (Copilot 1.0.83+가 max 지원)', () => {
     const p = new CopilotProvider(baseConfig());
     const args = callBuildArgs(p, baseOptions({ reasoningEffort: 'max' }));
     const idx = args.indexOf('--effort');
-    expect(args[idx + 1]).toBe('xhigh');
+    expect(args[idx + 1]).toBe('max');
   });
 
   it('extra_args에 --reasoning-effort 별칭 넣었으면 자동 주입 안 함', () => {

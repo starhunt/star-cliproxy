@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import type { ExecuteOptions, ProviderConfigYaml } from '@star-cliproxy/shared';
 import { CodexProvider } from './codex-provider.js';
 
+// 실제 codex를 호출하므로 현행 카탈로그의 모델이어야 한다 (`codex debug models`).
+// gpt-5.5는 2026-11 카탈로그에서 빠져 이 테스트가 계속 실패하고 있었다.
+const CODEX_TEST_MODEL = 'gpt-5.6-luna';
+
 const codexInstalled = (() => {
   try {
     execSync('which codex', { stdio: 'ignore' });
@@ -19,7 +23,7 @@ function baseCodexConfig(extra: Partial<ProviderConfigYaml> = {}): ProviderConfi
   return {
     enabled: true,
     cli_path: 'codex',
-    default_model: 'gpt-5.5',
+    default_model: CODEX_TEST_MODEL,
     max_concurrent: 1,
     timeout_ms: 120000,
     extra_args: ['--skip-git-repo-check', '-s', 'read-only'],
@@ -30,7 +34,7 @@ function baseCodexConfig(extra: Partial<ProviderConfigYaml> = {}): ProviderConfi
 function baseOptions(extra: Partial<ExecuteOptions> = {}): ExecuteOptions {
   return {
     messages: [{ role: 'user', content: 'hi' }],
-    model: 'gpt-5.5',
+    model: CODEX_TEST_MODEL,
     stream: false,
     ...extra,
   };
@@ -105,7 +109,7 @@ describe.skipIf(!codexInstalled)('CodexProvider CLI resume (integration)', () =>
     expect(argsResume).not.toContain('resume');
 
     // session_reuse=false면 SessionManager에 thread가 있어도 resume 사용하지 않음
-    if (sm) sm.set('shared-X', 'tid-DUMMY', 'gpt-5.5');
+    if (sm) sm.set('shared-X', 'tid-DUMMY', CODEX_TEST_MODEL);
     const argsNoReuse = (provider as any).buildArgs(baseOptions({
       clientKey: 'shared-X',
       providerOverrides: { cli_options: { enable_session_reuse: false } },

@@ -1,3 +1,4 @@
+import { describeCodexFailure } from './codex-errors.js';
 import type { ChatResponseFormat, ExecuteOptions, ExecuteResult, ProviderEvent, ProviderConfigYaml, HealthStatus } from '@star-cliproxy/shared';
 import { BaseProvider } from './base-provider.js';
 import { schemaArgument, shouldBufferStream, wantsSchemaEnforcement } from './structured-output.js';
@@ -26,14 +27,14 @@ interface CodexExecuteOptions extends ExecuteOptions {
 
 // codex exec resume <id>에서 미지원되는 옵션 (검증된 --help 기준).
 // 값을 받는 옵션(-s/--sandbox, -C/--cd, --add-dir 등)은 그 다음 토큰도 함께 제거.
-// 검증: 'codex exec resume --help' 출력 — 2026-05-12.
+// 검증: 'codex exec resume --help' 출력 — 2026-11-30 (codex 0.172.0).
+// --output-schema는 0.172에서 resume도 지원하게 되어 목록에서 뺐다.
 const RESUME_UNSUPPORTED_FLAGS_WITH_VALUE = new Set([
   '-s', '--sandbox',
   '-C', '--cd',
   '--add-dir',
   '-p', '--profile',
   '--local-provider',
-  '--output-schema',
   '--color',
 ]);
 const RESUME_UNSUPPORTED_FLAGS_STANDALONE = new Set([
@@ -206,13 +207,11 @@ export class CodexProvider extends BaseProvider {
     const model = options.model || effective.default_model;
     const ctx = (options as CodexExecuteOptions).__codexPrompt;
 
-    // 스키마 요청은 resume을 타지 않는다 — codex exec resume은 --output-schema를 지원하지 않아
-    // 세션을 재사용하면 스키마 강제가 조용히 사라진다. 세션 연속성보다 스키마 준수를 우선한다.
     const schemaPath = (options as CodexExecuteOptions).__codexSchemaPath;
 
     // resume 분기 판정: effective cli_options.enable_session_reuse + clientKey + 기존 thread 보유
     let resumeThreadId: string | null = null;
-    if (!schemaPath && effective.cli_options?.enable_session_reuse === true && options.clientKey && !ctx?.imageFiles?.length) {
+    if (effective.cli_options?.enable_session_reuse === true && options.clientKey && !ctx?.imageFiles?.length) {
       const sm = this.ensureCliSessionManager(effective.cli_options.session_ttl_ms);
       const existing = sm.get(options.clientKey, model);
       if (existing) {
@@ -232,15 +231,19 @@ export class CodexProvider extends BaseProvider {
     );
     const reasoningArgs: string[] = [];
     if (options.reasoningEffort && !userHasReasoning) {
-      const effort = options.reasoningEffort === 'xhigh' || options.reasoningEffort === 'max'
-        ? 'high'
-        : options.reasoningEffort;
-      reasoningArgs.push('-c', `model_reasoning_effort=${effort}`);
+      // codex 0.172 카탈로그의 모든 모델이 low~max를 지원한다 (`codex debug models`) — 그대로 전달
+      reasoningArgs.push('-c', `model_reasoning_effort=${options.reasoningEffort}`);
     }
+
+    // 사용자가 extra_args로 스키마를 고정했다면 그 값을 존중한다(다른 provider와 동일 정책).
+    const userHasSchema = effective.extra_args.some(
+      (arg) => arg === '--output-schema' || arg.startsWith('--output-schema='),
+    );
+    const schemaArgs = schemaPath && !userHasSchema ? ['--output-schema', schemaPath] : [];
 
     if (resumeThreadId) {
       // codex exec resume <thread_id> 모드: 일부 옵션(-s/--sandbox, -C/--cd, --add-dir, -p/--profile,
-      // --oss, --local-provider, --output-schema, --color)이 미지원. extra_args에서 이들과 그 다음 값 인자를 필터링.
+      // --oss, --local-provider, --color)이 미지원. extra_args에서 이들과 그 다음 값 인자를 필터링.
       const filteredExtra = filterResumeUnsupportedArgs(effective.extra_args);
       return [
         'exec',
@@ -250,16 +253,11 @@ export class CodexProvider extends BaseProvider {
         ...(injectEphemeral ? ['--ephemeral'] : []),
         ...reasoningArgs,
         ...filteredExtra,
+        ...schemaArgs,
         ...(model ? ['-m', model] : []),
         '-',
       ];
     }
-
-    // 사용자가 extra_args로 스키마를 고정했다면 그 값을 존중한다(다른 provider와 동일 정책).
-    const userHasSchema = effective.extra_args.some(
-      (arg) => arg === '--output-schema' || arg.startsWith('--output-schema='),
-    );
-    const schemaArgs = schemaPath && !userHasSchema ? ['--output-schema', schemaPath] : [];
 
     const args: string[] = [
       'exec',
@@ -276,6 +274,10 @@ export class CodexProvider extends BaseProvider {
     ];
 
     return args;
+  }
+
+  protected override describeFailure(stdout: string, stderr: string): string {
+    return describeCodexFailure(stdout, stderr);
   }
 
   // Codex --json 출력: NDJSON 이벤트 스트림에서 텍스트 추출

@@ -24,15 +24,14 @@ export class CopilotProvider extends BaseProvider {
     const prompt = convertMessagesToSinglePrompt(options.messages);
 
     // 추론 수준 주입 (--effort).
-    // Copilot은 low/medium/high/xhigh만 지원하므로 'max'는 'xhigh'로 폴백.
+    // Copilot 1.0.83+는 low/medium/high/xhigh/max를 모두 받는다 — 그대로 전달.
     // 사용자가 extra_args에 --effort/--reasoning-effort를 이미 넣었으면 건너뜀.
     const userHasEffort = this.config.extra_args.some(
       (arg) => arg === '--effort' || arg === '--reasoning-effort',
     );
     const reasoningArgs: string[] = [];
     if (options.reasoningEffort && !userHasEffort) {
-      const effort = options.reasoningEffort === 'max' ? 'xhigh' : options.reasoningEffort;
-      reasoningArgs.push('--effort', effort);
+      reasoningArgs.push('--effort', options.reasoningEffort);
     }
 
     const args: string[] = [
