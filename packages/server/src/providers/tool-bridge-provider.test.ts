@@ -255,7 +255,8 @@ describe('ToolBridgeProvider', () => {
     expect(provider.args).toContain('--disable-web-search');
     expect(provider.args).toContain('--no-subagents');
     expect(provider.args).toContain('--no-memory');
-    expect(provider.args).toContain('--no-plan');
+    // grok 1.x: --no-plan과 --permission-mode plan은 함께 쓸 수 없다. 읽기 전용 보장인 plan만 남긴다.
+    expect(provider.args).not.toContain('--no-plan');
     expect(provider.args.slice(provider.args.indexOf('--permission-mode'), provider.args.indexOf('--permission-mode') + 2))
       .toEqual(['--permission-mode', 'plan']);
     expect(provider.args.slice(provider.args.indexOf('--reasoning-effort'), provider.args.indexOf('--reasoning-effort') + 2))
@@ -567,5 +568,84 @@ describe('ToolBridgeProvider', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// 클라이언트(pydantic, zod 등)는 tool parameters에 "$schema": draft 2020-12를 붙여 보낸다.
+describe('ToolBridgeProvider — tool parameters의 JSON Schema draft', () => {
+  const draft2020Tool = {
+    type: 'function' as const,
+    function: {
+      name: 'get_time',
+      parameters: {
+        $schema: 'https://json-schema.org/draft/2020-12/schema',
+        type: 'object',
+        properties: {
+          // prefixItems는 2020-12 전용 키워드 — 실제로 2020-12 규칙으로 검증하는지 확인용
+          range: { type: 'array', prefixItems: [{ type: 'string' }, { type: 'number' }], items: false },
+        },
+        required: ['range'],
+        additionalProperties: false,
+      },
+    },
+  };
+
+  function toolCall(args: unknown) {
+    return claudeOutput({
+      response_type: 'tool_calls',
+      content: '',
+      tool_calls: [{ name: 'get_time', arguments_json: JSON.stringify(args) }],
+    });
+  }
+
+  it('draft 2020-12 $schema가 있어도 컴파일하고 tool call을 돌려준다', async () => {
+    const provider = new FakeToolBridgeProvider(toolCall({ range: ['a', 1] }));
+    const result = await provider.execute(makeOptions({ tools: [draft2020Tool], toolChoice: 'required' }));
+    expect(result.toolCalls?.[0].function.name).toBe('get_time');
+  });
+
+  it('2020-12 키워드(prefixItems)로 인자를 실제 검증한다', async () => {
+    const provider = new FakeToolBridgeProvider(toolCall({ range: [1, 'a'] }));
+    await expect(provider.execute(makeOptions({ tools: [draft2020Tool], toolChoice: 'required' })))
+      .rejects.toThrow(/스키마와 맞지 않습니다/);
+  });
+
+  it.each([
+    'https://json-schema.org/draft/2019-09/schema',
+    'http://json-schema.org/draft-07/schema#',
+    'http://json-schema.org/draft-04/schema#',
+  ])('$schema %s 도 컴파일한다', async ($schema) => {
+    const tool = {
+      type: 'function' as const,
+      function: {
+        name: 'get_time',
+        parameters: { $schema, type: 'object', properties: { tz: { type: 'string' } }, required: ['tz'] },
+      },
+    };
+    const provider = new FakeToolBridgeProvider(toolCall({ tz: 'UTC' }));
+    const result = await provider.execute(makeOptions({ tools: [tool], toolChoice: 'required' }));
+    expect(result.toolCalls?.[0].function.name).toBe('get_time');
+  });
+});
+
+describe('ToolBridgeProvider — codex driver 최신 CLI 동작', () => {
+  it('reasoning effort max를 깎지 않고 전달한다 (codex 전 모델이 max 지원)', async () => {
+    const provider = new FakeToolBridgeProvider(codexOutput({
+      response_type: 'message', content: 'ok', tool_calls: [],
+    }), 0, codexConfig);
+    await provider.execute(makeOptions({ model: 'gpt-6-luna', reasoningEffort: 'max' }));
+    expect(provider.args).toContain('model_reasoning_effort=max');
+  });
+
+  // codex는 모델 오류 등을 stderr가 아니라 stdout JSONL의 error 이벤트로 낸다.
+  it('비정상 종료 시 stdout의 오류 이벤트를 에러 메시지에 싣는다', async () => {
+    const stdout = [
+      JSON.stringify({ type: 'thread.started', thread_id: '019fcfc9-f729-78f0-af04-cf5b2440ec06' }),
+      JSON.stringify({ type: 'error', message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." }),
+      JSON.stringify({ type: 'turn.failed', error: { message: "The 'gpt-5.5' model is not supported when using Codex with a ChatGPT account." } }),
+    ].join('\n');
+    const provider = new FakeToolBridgeProvider(stdout, 0, codexConfig, 1);
+    await expect(provider.execute(makeOptions({ model: 'gpt-5.5' })))
+      .rejects.toThrow(/model is not supported/);
   });
 });
