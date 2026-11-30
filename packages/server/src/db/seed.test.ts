@@ -136,7 +136,7 @@ describe.sequential('seedDatabase CLI model catalog migration', () => {
     ).toEqual([]);
     expect(aliasesByProvider.get('agy')?.sort()).toEqual([
       'antigravity',
-      'gemini-3.6-flash-high',
+      'gemini-3.8-flash-high',
     ]);
     expect(aliasesByProvider.get('grok')).toEqual(['grok-4.5']);
     expect(aliasesByProvider.get('kimi')?.sort()).toEqual([

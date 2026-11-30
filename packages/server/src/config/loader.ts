@@ -303,7 +303,7 @@ export function loadConfig(configPath?: string): AppConfig {
       { alias: 'gemini-flash', provider: 'gemini', actual_model: 'gemini-2.5-flash' },
       // Antigravity: 자동 최상위 + 한 단계 가벼운 명시적 모델
       { alias: 'antigravity', provider: 'agy', actual_model: 'antigravity' },
-      { alias: 'gemini-3.6-flash-high', provider: 'agy', actual_model: 'gemini-3.6-flash', reasoning_effort: 'high' },
+      { alias: 'gemini-3.8-flash-high', provider: 'agy', actual_model: 'gemini-3.8-flash', reasoning_effort: 'high' },
       // xAI Grok Build — 현재 카탈로그에 별도의 하위 모델이 없어 하나만 등록
       { alias: 'grok-4.5', provider: 'grok', actual_model: 'grok-4.5' },
       // Moonshot AI Kimi Code — 최상위 K3 + 범용 coding 모델

@@ -19,7 +19,7 @@ interface SeedMapping {
 const CURRENT_CATALOG_ADDITIONS: SeedMapping[] = [
   // 자동 선택되는 최상위 모델 + 한 단계 가벼운 명시적 모델만 기본 제공한다.
   { alias: 'antigravity', provider: 'agy', actual_model: 'antigravity' },
-  { alias: 'gemini-3.6-flash-high', provider: 'agy', actual_model: 'gemini-3.6-flash', reasoning_effort: 'high' },
+  { alias: 'gemini-3.8-flash-high', provider: 'agy', actual_model: 'gemini-3.8-flash', reasoning_effort: 'high' },
   // 현재 Grok CLI 카탈로그에는 별도의 하위 모델이 없다.
   { alias: 'grok-4.5', provider: 'grok', actual_model: 'grok-4.5' },
 ];

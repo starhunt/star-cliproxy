@@ -296,7 +296,7 @@ model_mappings:
   #   actual_model: "claude-sonnet-4-6"
   # - alias: "codex-tools"
   #   provider: "codex-tools"
-  #   actual_model: "gpt-5.5"
+  #   actual_model: "gpt-6-luna"
   # - alias: "grok-tools"
   #   provider: "grok-tools"
   #   actual_model: "grok-4.5"
@@ -320,9 +320,9 @@ model_mappings:
   - alias: "antigravity"
     provider: "agy"
     actual_model: "antigravity"          # placeholder → --model 생략, agy 자동 선택
-  - alias: "gemini-3.6-flash-high"
+  - alias: "gemini-3.8-flash-high"
     provider: "agy"
-    actual_model: "gemini-3.6-flash"
+    actual_model: "gemini-3.8-flash"
     reasoning_effort: "high"
 
   # xAI Grok Build — 현재 카탈로그에 별도의 하위 모델이 없어 하나만 등록.
