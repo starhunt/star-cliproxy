@@ -29,7 +29,7 @@ jobs:
       - name: Test
         run: npm test
 
-      # 의존성 취약점 점검 (운영 의존성). 정보성 — 신규 advisory 발생 시 로그로 확인.
-      - name: Audit (production deps, informational)
+      # 의존성 취약점 점검 (운영 의존성). high 이상이면 실패시킨다 —
+      # 정보성(continue-on-error)으로 두었더니 0건 → 14건 악화가 조용히 지나갔다 (#53).
+      - name: Audit (production deps)
         run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
