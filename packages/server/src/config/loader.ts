@@ -124,7 +124,8 @@ function defaultProviderConfig(cliPath: string, defaultModel: string): ProviderC
 const BUILTIN_DEFAULTS: Record<string, { cliPath: string; defaultModel: string }> = {
   claude: { cliPath: 'claude', defaultModel: 'claude-sonnet-4-6' },
   codex: { cliPath: 'codex', defaultModel: '' },
-  copilot: { cliPath: 'copilot', defaultModel: 'claude-sonnet-4-6' },
+  // copilot 카탈로그는 계정 플랜에 따라 다르다. 2026-11 실측에서 claude-sonnet-4-6은 거부됐다.
+  copilot: { cliPath: 'copilot', defaultModel: 'claude-sonnet-5' },
   gemini: { cliPath: 'gemini', defaultModel: 'gemini-2.5-pro' },
   // agy의 자동 모델 선택 placeholder. actual model pin은 model mapping에서 수행.
   agy: { cliPath: 'agy', defaultModel: 'antigravity' },
@@ -293,10 +294,11 @@ export function loadConfig(configPath?: string): AppConfig {
       // 초기 시드 — 프로바이더당 최대 2개. 대시보드에서 추가/수정 가능.
       { alias: 'claude-sonnet', provider: 'claude', actual_model: 'claude-sonnet-4-6' },
       { alias: 'claude-haiku', provider: 'claude', actual_model: 'claude-haiku-4-5-20251001' },
-      { alias: 'gpt-5.5', provider: 'codex', actual_model: 'gpt-5.5' },
-      { alias: 'gpt-5.4-mini', provider: 'codex', actual_model: 'gpt-5.4-mini' },
-      { alias: 'copilot-sonnet', provider: 'copilot', actual_model: 'claude-sonnet-4-6' },
-      { alias: 'copilot-gpt', provider: 'copilot', actual_model: 'gpt-5.4' },
+      // codex 0.172 카탈로그(`codex debug models`): gpt-5.5/gpt-5.4-mini는 더 이상 없다
+      { alias: 'gpt-6.2-sol', provider: 'codex', actual_model: 'gpt-6.2-sol' },
+      { alias: 'gpt-6-luna', provider: 'codex', actual_model: 'gpt-6-luna' },
+      { alias: 'copilot-sonnet', provider: 'copilot', actual_model: 'claude-sonnet-5' },
+      { alias: 'copilot-gpt', provider: 'copilot', actual_model: 'gpt-5.6-luna' },
       { alias: 'gemini-pro', provider: 'gemini', actual_model: 'gemini-2.5-pro' },
       { alias: 'gemini-flash', provider: 'gemini', actual_model: 'gemini-2.5-flash' },
       // Antigravity: 자동 최상위 + 한 단계 가벼운 명시적 모델

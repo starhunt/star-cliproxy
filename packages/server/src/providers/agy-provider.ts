@@ -91,19 +91,25 @@ function withoutValueFlag(args: string[], flags: string[]): string[] {
   return filtered;
 }
 
-function normalizeEffort(effort: ExecuteOptions['reasoningEffort']): 'low' | 'medium' | 'high' | undefined {
+// xhigh를 받는 모델 계열 (agy 1.5.20 `agy models` 실측). 표에 없는 모델은 high가 최고 단계로 취급한다.
+// 표가 낡아도 안전한 쪽(high로 낮춤)으로 실패한다 — 미지원 단계를 보내면 agy가 요청을 거부하기 때문.
+const XHIGH_MODEL_FAMILIES = /^gemini-4-(neon|hydrogen)$/i;
+
+type AgyEffort = 'low' | 'medium' | 'high' | 'xhigh';
+
+function normalizeEffort(effort: ExecuteOptions['reasoningEffort'], baseModel: string): AgyEffort | undefined {
   if (!effort) return undefined;
-  // agy 1.1.5+ exposes low|medium|high. Preserve the shared API's stronger
-  // presets by mapping them to the strongest level this provider supports.
-  return effort === 'xhigh' || effort === 'max' ? 'high' : effort;
+  if (effort !== 'xhigh' && effort !== 'max') return effort;
+  // agy에는 max 단계가 없고, xhigh는 일부 계열만 지원한다.
+  return XHIGH_MODEL_FAMILIES.test(baseModel) ? 'xhigh' : 'high';
 }
 
 function stripEffortVariant(model: string): string {
   return model
-    // Gemini의 effort variant만 base slug로 바꾼다. gpt-oss-120b-medium처럼
-    // suffix가 모델 ID 자체인 다른 계열은 훼손하면 안 된다.
-    .replace(/^(gemini-(?:3\.[56]-flash|3\.1-pro))-(low|medium|high)$/i, '$1')
-    .replace(/\s+\((Low|Medium|High)\)$/i, '');
+    // gemini/claude 계열의 effort variant(-low|-medium|-high|-xhigh)만 base slug로 바꾼다.
+    // gpt-oss-120b-medium처럼 suffix가 모델 ID 자체인 다른 계열은 훼손하면 안 된다.
+    .replace(/^((?:gemini|claude)-[a-z0-9.-]+?)-(low|medium|high|xhigh)$/i, '$1')
+    .replace(/\s+\((Low|Medium|High|XHigh)\)$/i, '');
 }
 
 // agy 백엔드가 모델 선택을 위임받는 표시용 placeholder. 이 값일 때는 --model을 보내지 않아
@@ -160,10 +166,11 @@ export class AgyProvider extends BaseProvider {
 
     // 매핑된 actual_model을 --model로 전달. placeholder면 생략해 agy 자동 선택.
     // 사용자가 extra_args에 --model을 직접 넣었다면 그 값을 존중하고 중복 추가하지 않는다.
-    const requestedEffort = normalizeEffort(options.reasoningEffort);
-    const model = requestedEffort
+    // effort를 따로 넘길 때는 variant slug를 base로 정규화한 뒤, 그 모델이 받는 단계로 맞춘다.
+    const model = options.reasoningEffort
       ? stripEffortVariant(options.model?.trim() ?? '')
       : options.model?.trim();
+    const requestedEffort = normalizeEffort(options.reasoningEffort, model ?? '');
     const userSetModel = hasFlag(this.config.extra_args, ['--model']);
     if (model && model !== MODEL_PLACEHOLDER && !userSetModel) {
       args.push('--model', model);

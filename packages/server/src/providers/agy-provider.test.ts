@@ -136,7 +136,58 @@ describe('AgyProvider.buildArgs', () => {
     expect(args[args.indexOf('--model') + 1]).toBe('gpt-oss-120b-medium');
   });
 
-  it('xhigh/max effort는 agy가 지원하는 high로 정규화', () => {
+  // agy 1.5.20 실측: effort 단계는 모델마다 다르다. max는 어떤 모델에도 없고,
+  // xhigh는 gemini-4-neon / gemini-4-hydrogen만 받는다. 미지원 조합은 CLI가 요청을 거부한다.
+  it.each([
+    ['gemini-4-neon', 'xhigh', 'xhigh'],
+    ['gemini-4-neon', 'max', 'xhigh'],
+    ['gemini-4-hydrogen', 'xhigh', 'xhigh'],
+    ['gemini-4-carbon', 'xhigh', 'high'],
+    ['gemini-4-carbon', 'max', 'high'],
+    ['claude-opus-5-5', 'max', 'high'],
+    ['antigravity', 'xhigh', 'high'],
+  ] as const)('%s + effort %s → --effort %s', (model, effort, expected) => {
+    const provider = new AgyProvider(baseConfig());
+    const args = (provider as unknown as { buildArgs(opts: ExecuteOptions): string[] }).buildArgs(
+      baseOptions({ model, reasoningEffort: effort }),
+    );
+    expect(args[args.indexOf('--effort') + 1]).toBe(expected);
+  });
+
+  // variant slug(모델-effort)와 --effort를 함께 보내지 않도록 base slug로 정규화한다.
+  it.each([
+    ['gemini-4-neon-xhigh', 'gemini-4-neon'],
+    ['gemini-4-hydrogen-low', 'gemini-4-hydrogen'],
+    ['claude-sonnet-5-5-high', 'claude-sonnet-5-5'],
+    ['claude-opus-5-5-medium', 'claude-opus-5-5'],
+    ['gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-neon'],
+  ] as const)('새 카탈로그 variant %s 는 effort 지정 시 %s 로 정규화', (model, expected) => {
+    const provider = new AgyProvider(baseConfig());
+    const args = (provider as unknown as { buildArgs(opts: ExecuteOptions): string[] }).buildArgs(
+      baseOptions({ model, reasoningEffort: 'medium' }),
+    );
+    expect(args[args.indexOf('--model') + 1]).toBe(expected);
+  });
+
+  it('variant slug의 xhigh를 떼어도 요청한 xhigh는 유지된다', () => {
+    const provider = new AgyProvider(baseConfig());
+    const args = (provider as unknown as { buildArgs(opts: ExecuteOptions): string[] }).buildArgs(
+      baseOptions({ model: 'gemini-4-neon-high', reasoningEffort: 'xhigh' }),
+    );
+    expect(args[args.indexOf('--model') + 1]).toBe('gemini-4-neon');
+    expect(args[args.indexOf('--effort') + 1]).toBe('xhigh');
+  });
+
+  it('effort를 지정하지 않으면 variant slug를 그대로 넘긴다', () => {
+    const provider = new AgyProvider(baseConfig());
+    const args = (provider as unknown as { buildArgs(opts: ExecuteOptions): string[] }).buildArgs(
+      baseOptions({ model: 'gemini-4-carbon-medium' }),
+    );
+    expect(args[args.indexOf('--model') + 1]).toBe('gemini-4-carbon-medium');
+    expect(args).not.toContain('--effort');
+  });
+
+  it('xhigh 미지원 계열에서는 xhigh/max를 high로 정규화', () => {
     const provider = new AgyProvider(baseConfig());
     for (const effort of ['xhigh', 'max'] as const) {
       const args = (provider as unknown as { buildArgs(opts: ExecuteOptions): string[] }).buildArgs(
